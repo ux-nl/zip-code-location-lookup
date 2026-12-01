@@ -155,6 +155,30 @@ it('reports an unknown combination instead of falling back to geocoding', functi
     Http::assertNotSent(fn ($request) => str_contains($request->url(), 'googleapis.com'));
 });
 
+it('reports a house number outside the Dutch range without asking anyone', function (int $number) {
+    // Regression: Postcode.tech antwoordt buiten 1-99999 met een 500. Die telde
+    // als storing, en dan maakte Google van 6511EV 0 en 6511EV 404404 alsnog
+    // de Nassausingel in Nijmegen.
+    Http::fake([
+        'postcode.tech/*' => Http::response(['message' => 'Server Error'], 500),
+        'maps.googleapis.com/*' => Http::response(streetAddress('Nassausingel', 'Nijmegen', '1', '6511 EV', 51.8427, 5.8581)),
+    ]);
+
+    expect(fn () => (new ZipCodeLocationLookup)->lookup('6511EV', $number))
+        ->toThrow(AddressNotFoundException::class, "No address found for postcode 6511EV and house number $number");
+
+    Http::assertNothingSent();
+})->with([0, -1, 100000, 404404]);
+
+it('still asks postcode.tech for the highest Dutch house number', function () {
+    Http::fake(['postcode.tech/*' => Http::response(['message' => 'No result for this combination.'], 404)]);
+
+    expect(fn () => (new ZipCodeLocationLookup)->lookup('6511EV', 99999))
+        ->toThrow(AddressNotFoundException::class);
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'number=99999'));
+});
+
 it('keeps an unknown combination catchable as an invalid argument', function () {
     // Bestaande aanroepers vangen InvalidArgumentException af.
     Http::fake(['postcode.tech/*' => Http::response(['message' => 'No result for this combination.'], 404)]);
