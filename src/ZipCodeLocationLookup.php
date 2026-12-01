@@ -21,6 +21,15 @@ class ZipCodeLocationLookup
 
     private const CONNECT_TIMEOUT_SECONDS = 3;
 
+    /**
+     * Het bereik van een Nederlands huisnummer volgens de BAG. Postcode.tech
+     * houdt dezelfde grenzen aan, maar antwoordt daarbuiten met een 500 in
+     * plaats van een 404.
+     */
+    private const MIN_DUTCH_HOUSE_NUMBER = 1;
+
+    private const MAX_DUTCH_HOUSE_NUMBER = 99999;
+
     protected string $googleMapsApiKey;
 
     protected string $postcodeTechApiKey;
@@ -60,7 +69,7 @@ class ZipCodeLocationLookup
     /**
      * @return array<string, mixed>
      *
-     * @throws AddressNotFoundException when Postcode.tech does not know the combination
+     * @throws AddressNotFoundException when the house number cannot exist or Postcode.tech does not know the combination
      * @throws InvalidArgumentException
      */
     public function lookup(string $zipCode, int $number): array
@@ -99,7 +108,7 @@ class ZipCodeLocationLookup
      *
      * @return array<string, mixed>|null
      *
-     * @throws AddressNotFoundException when Postcode.tech does not know the combination
+     * @throws AddressNotFoundException when the house number cannot exist or Postcode.tech does not know the combination
      */
     protected function lookupViaPostcodeTech(string $zipCode, int $number): ?array
     {
@@ -107,6 +116,14 @@ class ZipCodeLocationLookup
 
         if (! preg_match('/^[1-9][0-9]{3}[A-Z]{2}$/', $postcode)) {
             return null;
+        }
+
+        // Een huisnummer buiten het BAG-bereik bestaat nergens. Postcode.tech
+        // antwoordt daarop met een 500, en die telt hieronder als storing: dan
+        // "vond" Google alsnog een straat, zodat 6511EV 0 en 6511EV 404404 de
+        // Nassausingel in Nijmegen werden terwijl 6511EV 404 niet gevonden werd.
+        if ($number < self::MIN_DUTCH_HOUSE_NUMBER || $number > self::MAX_DUTCH_HOUSE_NUMBER) {
+            throw AddressNotFoundException::forCombination($postcode, $number);
         }
 
         try {
